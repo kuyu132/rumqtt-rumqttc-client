@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var topicEdit: EditText
     private lateinit var messageEdit: EditText
     private lateinit var logText: TextView
+    private lateinit var logScrollView: android.widget.ScrollView
     private lateinit var connectButton: Button
     private lateinit var disconnectButton: Button
     private lateinit var publishButton: Button
@@ -44,6 +45,7 @@ class MainActivity : AppCompatActivity() {
         topicEdit = findViewById(R.id.topicEdit)
         messageEdit = findViewById(R.id.messageEdit)
         logText = findViewById(R.id.logText)
+        logScrollView = findViewById(R.id.logScrollView)
         connectButton = findViewById(R.id.connectButton)
         disconnectButton = findViewById(R.id.disconnectButton)
         publishButton = findViewById(R.id.publishButton)
@@ -193,8 +195,16 @@ class MainActivity : AppCompatActivity() {
         val callback = object : MessageCallback {
             override fun onMessage(message: MqttMessage) {
                 runOnUiThread {
-                    val payload = String(message.payload)
-                    log("✓ 收到消息 [${message.topic}]: $payload")
+                    val payload = String(message.payload, Charsets.UTF_8)
+                    val timestamp = System.currentTimeMillis() % 100000
+                    val messageText = "[$timestamp] 📨 收到消息\n主题: ${message.topic}\n内容: $payload\nQoS: ${message.qos}\n${"=".repeat(40)}\n"
+                    logText.append(messageText)
+                    // 自动滚动到底部
+                    logScrollView.post {
+                        logScrollView.fullScroll(android.view.View.FOCUS_DOWN)
+                    }
+                    // 显示 Toast 提示
+                    Toast.makeText(this@MainActivity, "收到消息: $payload", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -215,6 +225,10 @@ class MainActivity : AppCompatActivity() {
     private fun log(message: String) {
         val timestamp = System.currentTimeMillis() % 100000
         logText.append("[$timestamp] $message\n")
+        // 自动滚动到底部
+        logScrollView.post {
+            logScrollView.fullScroll(android.view.View.FOCUS_DOWN)
+        }
     }
 
     override fun onDestroy() {

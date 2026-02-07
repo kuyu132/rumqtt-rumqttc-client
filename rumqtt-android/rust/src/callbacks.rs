@@ -88,8 +88,10 @@ impl CallbackContext {
         let mut env = self.get_env()?;
         let callback_obj = self.callback.as_obj();
         
-        // 创建 MqttMessage 对象
-        let message_class = env.find_class("io/rumqtt/android/MqttMessage")?;
+        // 先清除任何待处理的异常
+        if let Ok(true) = env.exception_check() {
+            env.exception_clear()?;
+        }
         
         // 创建主题字符串
         let topic_str = env.new_string(topic)?;
@@ -106,15 +108,61 @@ impl CallbackContext {
             _ => return Err(jni::errors::Error::JavaException),
         };
         
-        // 创建 retain boolean
-        let retain = env.new_object("java/lang/Boolean", "(Z)V", &[JValue::Bool(0)])?;
+        // 创建 retain boolean (false) - JNI bool 是 u8，0 表示 false
+        let retain = JValue::Bool(0);
         
-        // 创建 MqttMessage 对象
+        // 从回调对象获取类加载器来加载 MqttMessage 类
+        let callback_class = env.get_object_class(callback_obj)?;
+        let class_loader_result = env.call_method(
+            callback_class,
+            "getClassLoader",
+            "()Ljava/lang/ClassLoader;",
+            &[],
+        );
+        
+        let message_class: jni::objects::JClass = match class_loader_result {
+            Ok(class_loader) => {
+                let class_loader_obj = class_loader.l()?;
+                let class_name = env.new_string("io.rumqtt.android.MqttMessage")?;
+                let loaded_class_result = env.call_method(
+                    class_loader_obj,
+                    "loadClass",
+                    "(Ljava/lang/String;)Ljava/lang/Class;",
+                    &[(&class_name).into()],
+                );
+                
+                match loaded_class_result {
+                    Ok(cls) => {
+                        // 将 JObject 转换为 JClass
+                        let cls_obj = cls.l()?;
+                        unsafe { jni::objects::JClass::from_raw(cls_obj.into_raw()) }
+                    }
+                    Err(_) => {
+                        // 如果通过类加载器加载失败，尝试直接查找
+                        env.find_class("io/rumqtt/android/MqttMessage")?
+                    }
+                }
+            }
+            Err(_) => {
+                // 如果获取类加载器失败，直接查找类
+                env.find_class("io/rumqtt/android/MqttMessage")?
+            }
+        };
+        
+        // 创建 MqttMessage 对象 - Kotlin data class 构造函数签名
+        // 注意：Kotlin data class 的构造函数参数顺序：topic, payload, qos, retain, packetId
+        // 但 packetId 是可选的，所以使用 (Ljava/lang/String;[BLio/rumqtt/android/QoS;Z)V
         let message_obj = env.new_object(
             message_class,
             "(Ljava/lang/String;[BLio/rumqtt/android/QoS;Z)V",
-            &[(&topic_str).into(), (&payload_array).into(), (&qos_enum).into(), (&retain).into()],
+            &[(&topic_str).into(), (&payload_array).into(), (&qos_enum).into(), retain],
         )?;
+        
+        // 检查是否有异常
+        if let Ok(true) = env.exception_check() {
+            env.exception_clear()?;
+            return Err(jni::errors::Error::JavaException);
+        }
         
         // 调用回调
         env.call_method(
@@ -123,6 +171,11 @@ impl CallbackContext {
             "(Lio/rumqtt/android/MqttMessage;)V",
             &[(&message_obj).into()],
         )?;
+        
+        // 检查回调调用是否有异常
+        if let Ok(true) = env.exception_check() {
+            env.exception_clear()?;
+        }
         
         Ok(())
     }

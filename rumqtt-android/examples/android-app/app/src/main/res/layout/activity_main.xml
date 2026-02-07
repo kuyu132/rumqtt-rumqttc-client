@@ -132,10 +132,21 @@
             android:enabled="false" />
     </LinearLayout>
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="接收到的消息："
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:layout_marginBottom="8dp" />
+
     <ScrollView
+        android:id="@+id/logScrollView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="#F5F5F5"
+        android:padding="8dp">
 
         <TextView
             android:id="@+id/logText"
@@ -144,8 +155,7 @@
             android:text="日志输出：\n"
             android:fontFamily="monospace"
             android:textSize="12sp"
-            android:padding="8dp"
-            android:background="#F5F5F5" />
+            android:padding="8dp" />
     </ScrollView>
 
 </LinearLayout>
