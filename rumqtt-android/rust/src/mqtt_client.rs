@@ -187,8 +187,11 @@ impl MqttClientWrapper {
                                         }
                                     }
                                 }
-                                rumqttc::Event::Incoming(rumqttc::Incoming::Publish(publish)) => {
-                                    // 处理接收到的消息
+                            rumqttc::Event::Incoming(rumqttc::Incoming::Publish(publish)) => {
+                                // 处理接收到的消息
+                                // 只有在连接状态下才处理消息
+                                let current_state = *state_clone.lock().unwrap();
+                                if current_state == ConnectionState::Connected {
                                     if let Some(ref callback) = *message_callback_clone.lock().unwrap() {
                                         let topic = publish.topic.clone();
                                         let payload = publish.payload.to_vec();
@@ -196,9 +199,13 @@ impl MqttClientWrapper {
                                         
                                         if let Err(e) = callback.on_message(&topic, &payload, qos) {
                                             error!("Failed to call onMessage callback: {:?}", e);
+                                            // 如果回调失败，不中断事件循环，只记录错误
                                         }
                                     }
+                                } else {
+                                    debug!("Ignoring message in state: {:?}", current_state);
                                 }
+                            }
                                 rumqttc::Event::Outgoing(_) => {
                                     // 输出事件，可以忽略或记录
                                 }
