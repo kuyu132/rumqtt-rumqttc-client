@@ -278,7 +278,10 @@ pub extern "system" fn Java_io_rumqtt_android_MqttClient_nativeConnect(
     config: jobject,
     connection_callback: jobject,
 ) -> jint {
+    info!("nativeConnect called, handle={}", handle);
+    
     if handle == 0 {
+        error!("Invalid handle in nativeConnect");
         return MqttError::InvalidConfig("Invalid handle".to_string()).to_error_code();
     }
     
@@ -287,7 +290,11 @@ pub extern "system" fn Java_io_rumqtt_android_MqttClient_nativeConnect(
     
         // 读取配置（在 catch_unwind 外部）
         let mqtt_config = match read_mqtt_config(&mut env, &config_obj) {
-        Ok(cfg) => cfg,
+        Ok(cfg) => {
+            info!("Config read successfully: broker={}, port={}, client_id={}", 
+                  cfg.broker, cfg.port, cfg.client_id);
+            cfg
+        },
         Err(e) => {
             error!("Failed to read MqttConfig: {:?}", e);
             return MqttError::InvalidConfig("Failed to read config".to_string()).to_error_code();
@@ -296,7 +303,10 @@ pub extern "system" fn Java_io_rumqtt_android_MqttClient_nativeConnect(
     
     // 创建回调上下文（在 catch_unwind 外部）
     let callback_context = match CallbackContext::new(&env, callback_obj) {
-        Ok(ctx) => ctx,
+        Ok(ctx) => {
+            info!("Callback context created successfully");
+            ctx
+        },
         Err(e) => {
             error!("Failed to create callback context: {:?}", e);
             return MqttError::MemoryError("Failed to create callback".to_string()).to_error_code();
@@ -307,8 +317,12 @@ pub extern "system" fn Java_io_rumqtt_android_MqttClient_nativeConnect(
     match std::panic::catch_unwind(|| {
         unsafe {
             let wrapper = &mut *(handle as *mut MqttClientWrapper);
+            info!("Calling wrapper.connect()...");
             match wrapper.connect(mqtt_config, callback_context) {
-                Ok(_) => 0,
+                Ok(_) => {
+                    info!("wrapper.connect() returned Ok");
+                    0
+                },
                 Err(e) => {
                     error!("Connection failed: {}", e);
                     e.to_error_code()
@@ -316,7 +330,10 @@ pub extern "system" fn Java_io_rumqtt_android_MqttClient_nativeConnect(
             }
         }
     }) {
-        Ok(code) => code,
+        Ok(code) => {
+            info!("nativeConnect returning code: {}", code);
+            code
+        },
         Err(_) => {
             error!("Panic occurred in nativeConnect");
             if let Err(e) = env.throw_new("java/lang/RuntimeException", "Panic in nativeConnect") {

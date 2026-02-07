@@ -57,18 +57,27 @@ impl CallbackContext {
     }
     
     /// 调用错误回调
-    pub fn on_error(&self, error_message: &str) -> Result<(), jni::errors::Error> {
+    pub fn on_error(&self, error_code: i32, error_message: &str) -> Result<(), jni::errors::Error> {
         let mut env = self.get_env()?;
         let callback_obj = self.callback.as_obj();
         
-        // 创建错误对象（简化版本，实际应该创建 MqttError 对象）
+        // 创建 MqttError 对象
+        let error_class = env.find_class("io/rumqtt/android/MqttError")?;
         let error_str = env.new_string(error_message)?;
+        
+        // 使用 fromErrorCode 静态方法创建错误对象
+        let error_obj = env.call_static_method(
+            error_class,
+            "fromErrorCode",
+            "(ILjava/lang/String;)Lio/rumqtt/android/MqttError;",
+            &[error_code.into(), (&error_str).into()],
+        )?;
         
         env.call_method(
             callback_obj,
             "onError",
-            "(Ljava/lang/String;)V",
-            &[(&error_str).into()],
+            "(Lio/rumqtt/android/MqttError;)V",
+            &[(&error_obj).into()],
         )?;
         
         Ok(())

@@ -15,8 +15,20 @@ pub mod mqtt_client;
 /// 当 Android 加载 .so 库时调用
 #[no_mangle]
 pub extern "system" fn JNI_OnLoad(_vm: jni::JavaVM, _reserved: *mut std::ffi::c_void) -> jni::sys::jint {
-    // 初始化日志
-    env_logger::init();
+    // 初始化日志（Android 上使用 android_logger）
+    #[cfg(target_os = "android")]
+    {
+        android_logger::init_once(
+            android_logger::Config::default()
+                .with_max_level(log::LevelFilter::Debug)
+                .with_tag("RumqttAndroid"),
+        );
+    }
+    
+    #[cfg(not(target_os = "android"))]
+    {
+        env_logger::init();
+    }
     
     info!("Rumqtt Android SDK JNI library loaded");
     
