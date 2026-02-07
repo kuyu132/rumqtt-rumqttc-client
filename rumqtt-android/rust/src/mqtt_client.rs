@@ -1,0 +1,307 @@
+//! MQTT 客户端包装模块
+//! 
+//! 封装 rumqttc 客户端，提供 JNI 友好的接口
+
+use crate::error::MqttError;
+use crate::callbacks::CallbackContext;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::runtime::{Runtime, Builder};
+use tokio::task::JoinHandle;
+use rumqttc::AsyncClient;
+
+/// MQTT 客户端包装结构
+/// 
+/// 持有 rumqttc 客户端实例和相关状态
+pub struct MqttClientWrapper {
+    client: Option<AsyncClient>,
+    event_loop_handle: Option<JoinHandle<()>>,
+    runtime: Option<Runtime>,
+    connection_callback: Option<CallbackContext>,
+    message_callback: Arc<Mutex<Option<CallbackContext>>>,
+    state: Arc<Mutex<ConnectionState>>,
+}
+
+/// MQTT 配置结构
+#[derive(Debug, Clone)]
+pub struct MqttConfig {
+    pub broker: String,
+    pub port: u16,
+    pub client_id: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub protocol_version: ProtocolVersion,
+    pub tls_config: Option<TlsConfig>,
+    pub keep_alive: u16,
+    pub clean_session: bool,
+}
+
+/// TLS 配置结构
+#[derive(Debug, Clone)]
+pub struct TlsConfig {
+    pub ca_cert_path: Option<String>,
+    pub ca_cert_data: Option<Vec<u8>>,
+    pub client_cert_path: Option<String>,
+    pub client_cert_data: Option<Vec<u8>>,
+    pub client_key_path: Option<String>,
+    pub client_key_data: Option<Vec<u8>>,
+    pub server_name: Option<String>,
+    pub verify_hostname: bool,
+}
+
+/// 协议版本枚举
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtocolVersion {
+    Mqtt311 = 0,
+    Mqtt5 = 1,
+}
+
+/// 连接状态枚举
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionState {
+    Disconnected = 0,
+    Connecting = 1,
+    Connected = 2,
+    Disconnecting = 3,
+    Error = 4,
+}
+
+impl MqttClientWrapper {
+    /// 创建新的 MqttClientWrapper 实例
+    pub fn new() -> Self {
+        Self {
+            client: None,
+            event_loop_handle: None,
+            runtime: None,
+            connection_callback: None,
+            message_callback: Arc::new(Mutex::new(None)),
+            state: Arc::new(Mutex::new(ConnectionState::Disconnected)),
+        }
+    }
+    
+    /// 获取当前连接状态
+    pub fn get_state(&self) -> ConnectionState {
+        *self.state.lock().unwrap()
+    }
+    
+    /// 设置连接状态
+    pub fn set_state(&self, state: ConnectionState) {
+        *self.state.lock().unwrap() = state;
+    }
+    
+    /// 连接到 MQTT 服务器
+    pub fn connect(&mut self, config: MqttConfig, callback: CallbackContext) -> Result<(), MqttError> {
+        if self.get_state() != ConnectionState::Disconnected {
+            return Err(MqttError::NotConnected);
+        }
+        
+        self.set_state(ConnectionState::Connecting);
+        self.connection_callback = Some(callback);
+        
+        // 创建 tokio runtime
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| {
+                MqttError::MemoryError(format!("Failed to create runtime: {}", e))
+            })?;
+        
+        // 在 runtime 中创建客户端
+        let (client, mut eventloop) = runtime.block_on(async {
+            let mut mqtt_options = rumqttc::MqttOptions::new(
+                &config.client_id,
+                &config.broker,
+                config.port,
+            );
+            
+            mqtt_options.set_keep_alive(Duration::from_secs(config.keep_alive as u64));
+            mqtt_options.set_clean_session(config.clean_session);
+            
+            if let (Some(username), Some(password)) = (&config.username, &config.password) {
+                mqtt_options.set_credentials(username, password);
+            }
+            
+            // 配置 TLS（如果需要）
+            if let Some(_tls_config) = &config.tls_config {
+                // TODO: 实现 TLS 配置
+                // 目前使用默认 TLS 配置
+                #[cfg(feature = "use-rustls")]
+                {
+                    mqtt_options.set_transport(rumqttc::Transport::tls_with_default_config());
+                }
+            }
+            
+            rumqttc::AsyncClient::new(mqtt_options, 10)
+        });
+        
+        // 启动事件循环
+        let state_clone = Arc::clone(&self.state);
+        let connection_callback_clone = self.connection_callback.clone();
+        let message_callback_clone = Arc::clone(&self.message_callback);
+        
+        let handle = runtime.spawn(async move {
+            while let Ok(event) = eventloop.poll().await {
+                match event {
+                    rumqttc::Event::Incoming(rumqttc::Incoming::ConnAck(ack)) => {
+                        if ack.code == rumqttc::ConnAck::Success {
+                            *state_clone.lock().unwrap() = ConnectionState::Connected;
+                            if let Some(ref callback) = connection_callback_clone {
+                                if let Err(e) = callback.on_connected() {
+                                    error!("Failed to call onConnected callback: {:?}", e);
+                                }
+                            }
+                        } else {
+                            // 连接被拒绝
+                            *state_clone.lock().unwrap() = ConnectionState::Disconnected;
+                            if let Some(ref callback) = connection_callback_clone {
+                                let error_msg = format!("Connection refused: {:?}", ack.code);
+                                if let Err(e) = callback.on_error(&error_msg) {
+                                    error!("Failed to call onError callback: {:?}", e);
+                                }
+                            }
+                        }
+                    }
+                    rumqttc::Event::Incoming(rumqttc::Incoming::Disconnect) => {
+                        *state_clone.lock().unwrap() = ConnectionState::Disconnected;
+                        if let Some(ref callback) = connection_callback_clone {
+                            if let Err(e) = callback.on_disconnected() {
+                                error!("Failed to call onDisconnected callback: {:?}", e);
+                            }
+                        }
+                    }
+                    rumqttc::Event::Incoming(rumqttc::Incoming::Publish(publish)) => {
+                        // 处理接收到的消息
+                        if let Some(ref callback) = *message_callback_clone.lock().unwrap() {
+                            let topic = publish.topic.clone();
+                            let payload = publish.payload.to_vec();
+                            let qos = publish.qos as u8;
+                            
+                            if let Err(e) = callback.on_message(&topic, &payload, qos) {
+                                error!("Failed to call onMessage callback: {:?}", e);
+                            }
+                        }
+                    }
+                    rumqttc::Event::Outgoing(_) => {
+                        // 输出事件，可以忽略或记录
+                    }
+                    _ => {}
+                }
+            }
+            // 事件循环结束，重置状态
+            *state_clone.lock().unwrap() = ConnectionState::Disconnected;
+        });
+        
+        self.client = Some(client);
+        self.event_loop_handle = Some(handle);
+        self.runtime = Some(runtime);
+        
+        // 保存消息回调引用（需要在事件循环中使用）
+        // 注意：这里需要将 message_callback 也传递给事件循环
+        // 为了简化，我们在事件循环中使用 Arc<Mutex<Option<CallbackContext>>>
+        
+        Ok(())
+    }
+    
+    /// 断开连接
+    pub fn disconnect(&mut self) -> Result<(), MqttError> {
+        if let Some(runtime) = &self.runtime {
+            if let Some(client) = &self.client {
+                runtime.block_on(async {
+                    let _ = client.disconnect().await;
+                });
+            }
+        }
+        
+        // 停止事件循环
+        if let Some(handle) = self.event_loop_handle.take() {
+            handle.abort();
+        }
+        
+        self.set_state(ConnectionState::Disconnected);
+        self.client = None;
+        self.runtime = None;
+        
+        Ok(())
+    }
+    
+    /// 发布消息
+    pub fn publish(&self, topic: String, payload: Vec<u8>, qos: u8, retain: bool) -> Result<(), MqttError> {
+        if self.get_state() != ConnectionState::Connected {
+            return Err(MqttError::NotConnected);
+        }
+        
+        let client = self.client.as_ref().ok_or(MqttError::NotConnected)?;
+        let runtime = self.runtime.as_ref().ok_or(MqttError::NotConnected)?;
+        
+        let qos_level = match qos {
+            0 => rumqttc::QoS::AtMostOnce,
+            1 => rumqttc::QoS::AtLeastOnce,
+            2 => rumqttc::QoS::ExactlyOnce,
+            _ => return Err(MqttError::InvalidQoS),
+        };
+        
+        runtime.block_on(async {
+            client.publish(&topic, qos_level, retain, payload).await
+        }).map_err(|e| {
+            MqttError::NetworkError(format!("Failed to publish: {:?}", e))
+        })?;
+        
+        Ok(())
+    }
+    
+    /// 订阅主题
+    pub fn subscribe(&mut self, topic: String, qos: u8, callback: CallbackContext) -> Result<(), MqttError> {
+        if self.get_state() != ConnectionState::Connected {
+            return Err(MqttError::NotConnected);
+        }
+        
+        let client = self.client.as_ref().ok_or(MqttError::NotConnected)?;
+        let runtime = self.runtime.as_ref().ok_or(MqttError::NotConnected)?;
+        
+        let qos_level = match qos {
+            0 => rumqttc::QoS::AtMostOnce,
+            1 => rumqttc::QoS::AtLeastOnce,
+            2 => rumqttc::QoS::ExactlyOnce,
+            _ => return Err(MqttError::InvalidQoS),
+        };
+        
+        *self.message_callback.lock().unwrap() = Some(callback);
+        
+        runtime.block_on(async {
+            client.subscribe(&topic, qos_level).await
+        }).map_err(|e| {
+            MqttError::NetworkError(format!("Failed to subscribe: {:?}", e))
+        })?;
+        
+        Ok(())
+    }
+    
+    /// 取消订阅主题
+    pub fn unsubscribe(&self, topic: String) -> Result<(), MqttError> {
+        if self.get_state() != ConnectionState::Connected {
+            return Err(MqttError::NotConnected);
+        }
+        
+        let client = self.client.as_ref().ok_or(MqttError::NotConnected)?;
+        let runtime = self.runtime.as_ref().ok_or(MqttError::NotConnected)?;
+        
+        runtime.block_on(async {
+            client.unsubscribe(&topic).await
+        }).map_err(|e| {
+            MqttError::NetworkError(format!("Failed to unsubscribe: {:?}", e))
+        })?;
+        
+        Ok(())
+    }
+}
+
+impl Drop for MqttClientWrapper {
+    fn drop(&mut self) {
+        // 断开连接
+        let _ = self.disconnect();
+        
+        // 清理回调引用
+        self.connection_callback = None;
+        *self.message_callback.lock().unwrap() = None;
+    }
+}

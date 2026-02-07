@@ -1,0 +1,136 @@
+use jni::objects::{GlobalRef, JObject, JValue};
+use jni::JNIEnv;
+use jni::JavaVM;
+use std::sync::Arc;
+
+/// 回调上下文，持有 JavaVM 和回调对象的 GlobalRef
+pub struct CallbackContext {
+    pub java_vm: Arc<JavaVM>,
+    pub callback: GlobalRef,
+}
+
+impl CallbackContext {
+    /// 创建新的回调上下文
+    pub fn new(env: &JNIEnv, callback: JObject) -> Result<Self, jni::errors::Error> {
+        let java_vm = env.get_java_vm()?;
+        let global_ref = env.new_global_ref(callback)?;
+        
+        Ok(Self {
+            java_vm: Arc::new(java_vm),
+            callback: global_ref,
+        })
+    }
+    
+    /// 在回调线程中获取 JNIEnv
+    pub fn get_env(&self) -> Result<jni::JNIEnv<'_>, jni::errors::Error> {
+        self.java_vm.attach_current_thread_as_daemon()
+    }
+    
+    /// 调用连接成功回调
+    pub fn on_connected(&self) -> Result<(), jni::errors::Error> {
+        let mut env = self.get_env()?;
+        let callback_obj = self.callback.as_obj();
+        
+        env.call_method(
+            callback_obj,
+            "onConnected",
+            "()V",
+            &[],
+        )?;
+        
+        Ok(())
+    }
+    
+    /// 调用断开连接回调
+    pub fn on_disconnected(&self) -> Result<(), jni::errors::Error> {
+        let mut env = self.get_env()?;
+        let callback_obj = self.callback.as_obj();
+        
+        env.call_method(
+            callback_obj,
+            "onDisconnected",
+            "()V",
+            &[],
+        )?;
+        
+        Ok(())
+    }
+    
+    /// 调用错误回调
+    pub fn on_error(&self, error_message: &str) -> Result<(), jni::errors::Error> {
+        let mut env = self.get_env()?;
+        let callback_obj = self.callback.as_obj();
+        
+        // 创建错误对象（简化版本，实际应该创建 MqttError 对象）
+        let error_str = env.new_string(error_message)?;
+        
+        env.call_method(
+            callback_obj,
+            "onError",
+            "(Ljava/lang/String;)V",
+            &[(&error_str).into()],
+        )?;
+        
+        Ok(())
+    }
+    
+    /// 调用消息回调
+    pub fn on_message(&self, topic: &str, payload: &[u8], qos: u8) -> Result<(), jni::errors::Error> {
+        let mut env = self.get_env()?;
+        let callback_obj = self.callback.as_obj();
+        
+        // 创建 MqttMessage 对象
+        let message_class = env.find_class("io/rumqtt/android/MqttMessage")?;
+        
+        // 创建主题字符串
+        let topic_str = env.new_string(topic)?;
+        
+        // 创建载荷字节数组
+        let payload_array = env.byte_array_from_slice(payload)?;
+        
+        // 创建 QoS 枚举
+        let qos_class = env.find_class("io/rumqtt/android/QoS")?;
+        let qos_enum = match qos {
+            0 => env.get_static_field(qos_class, "AT_MOST_ONCE", "Lio/rumqtt/android/QoS;")?.l()?,
+            1 => env.get_static_field(qos_class, "AT_LEAST_ONCE", "Lio/rumqtt/android/QoS;")?.l()?,
+            2 => env.get_static_field(qos_class, "EXACTLY_ONCE", "Lio/rumqtt/android/QoS;")?.l()?,
+            _ => return Err(jni::errors::Error::JavaException),
+        };
+        
+        // 创建 retain boolean
+        let retain = env.new_object("java/lang/Boolean", "(Z)V", &[JValue::Bool(0)])?;
+        
+        // 创建 MqttMessage 对象
+        let message_obj = env.new_object(
+            message_class,
+            "(Ljava/lang/String;[BLio/rumqtt/android/QoS;Z)V",
+            &[(&topic_str).into(), (&payload_array).into(), (&qos_enum).into(), (&retain).into()],
+        )?;
+        
+        // 调用回调
+        env.call_method(
+            callback_obj,
+            "onMessage",
+            "(Lio/rumqtt/android/MqttMessage;)V",
+            &[(&message_obj).into()],
+        )?;
+        
+        Ok(())
+    }
+}
+
+impl Clone for CallbackContext {
+    fn clone(&self) -> Self {
+        Self {
+            java_vm: Arc::clone(&self.java_vm),
+            callback: self.callback.clone(),
+        }
+    }
+}
+
+impl Drop for CallbackContext {
+    fn drop(&mut self) {
+        // GlobalRef 会在 JNIEnv 销毁时自动释放
+        // 这里可以添加额外的清理逻辑
+    }
+}

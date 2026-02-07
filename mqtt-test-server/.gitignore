@@ -1,0 +1,24 @@
+# Logs
+logs/
+*.log
+
+# Certificate private keys (keep public certs)
+certs/*.key
+certs/*.csr
+certs/*.srl
+
+# Temporary files
+*.tmp
+*.swp
+*~
+
+# macOS
+.DS_Store
+
+# Editor directories
+.vscode/
+.idea/
+
+# Backup files
+*.bak
+*.backup

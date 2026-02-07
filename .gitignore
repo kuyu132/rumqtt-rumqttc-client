@@ -57,3 +57,28 @@ pids
 # dotenv environment variable files
 .env
 .env.*
+
+# ================
+# ANDROID/KOTLIN
+# ================
+# Android build files
+**/build/
+**/out/
+**/.gradle/
+**/local.properties
+**/*.iml
+**/*.class
+**/*.jar
+**/*.war
+**/*.ear
+**/*.apk
+**/*.ap_
+**/*.dex
+**/*.aar
+
+# Android Studio
+**/.idea/
+**/captures/
+**/.externalNativeBuild/
+**/.cxx/
+**/*.log
