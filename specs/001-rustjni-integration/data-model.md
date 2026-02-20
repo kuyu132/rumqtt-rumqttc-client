@@ -1,288 +1,417 @@
-# Data Model: RustJNI 技术集成
+# Data Model: Load Testing Framework
 
-**Date**: 2026-02-06  
-**Feature**: RustJNI 技术集成
+**Feature Branch**: `001-rustjni-integration`
+**Date**: 2026-02-14
 
-## 实体定义
+## Overview
 
-### MqttClient (MQTT 客户端实例)
+This document defines the core data structures and entities for the load testing framework that orchestrates 100 MQTT clients with 10,000 total subscriptions.
 
-**描述**: 表示一个 MQTT 客户端连接，管理连接状态、配置和消息处理。
+---
 
-**Rust 层表示**:
+## Core Entities
+
+### 1. LoadTestConfig
+
+**Description**: Configuration parameters for the load test. Controls all test behavior.
+
+**Fields**:
 ```rust
-struct MqttClientWrapper {
-    client: Option<rumqttc::Client>,
-    event_loop: Option<rumqttc::EventLoop>,
-    config: MqttConfig,
-    connection_callback: Option<GlobalRef>,
-    message_callback: Option<GlobalRef>,
-    java_vm: JavaVM,
+pub struct LoadTestConfig {
+    // Test scale parameters
+    pub num_clients: usize,                    // Number of concurrent clients (default: 100)
+    pub topics_per_client: usize,              // Topics each client subscribes to (default: 100)
+
+    // Broker configuration
+    pub broker_addr: String,                   // Broker address (default: "127.0.0.1:1883")
+    pub mqtt_version: MqttVersion,            // MQTT version: 3.1.1 or 5.0 (default: MQTT_3_1_1)
+
+    // Timing and rate limiting
+    pub max_subscriptions_per_second: u32,    // Subscription rate limit (default: 500)
+    pub connection_timeout_secs: u64,         // Connection attempt timeout (default: 30)
+    pub steady_state_duration_secs: u64,       // How long to run steady state (default: 60)
+
+    // Client options
+    pub keep_alive_secs: u64,                 // MQTT keep-alive interval (default: 10)
+    pub client_id_prefix: String,             // Client ID prefix (default: "load-test-client")
+    pub qos: QoS,                             // QoS level for subscriptions (default: AtLeastOnce)
+
+    // Message flood test (optional)
+    pub enable_message_flood: bool,           // Whether to publish test messages (default: false)
+    pub messages_per_second: u32,            // Message rate per topic (default: 10)
+
+    // Test phases
+    pub phases: TestPhases,                   // Which test phases to run (default: All)
+}
+
+pub enum MqttVersion {
+    MQTT_3_1_1,
+    MQTT_5_0,
+}
+
+#[derive(Clone, Copy)]
+pub struct TestPhases {
+    pub connection_surge: bool,
+    pub subscription_storm: bool,
+    pub steady_state: bool,
+    pub graceful_shutdown: bool,
+}
+
+impl Default for TestPhases {
+    fn default() -> Self {
+        Self {
+            connection_surge: true,
+            subscription_storm: true,
+            steady_state: true,
+            graceful_shutdown: true,
+        }
+    }
 }
 ```
 
-**Android 层表示**:
-```kotlin
-class MqttClient {
-    private val nativeHandle: Long  // Rust 对象指针
-    
-    fun connect(config: MqttConfig): Result<Unit, MqttError>
-    fun disconnect(): Result<Unit, MqttError>
-    fun publish(topic: String, payload: ByteArray, qos: Int): Result<Unit, MqttError>
-    fun subscribe(topic: String, qos: Int): Result<Unit, MqttError>
-    fun unsubscribe(topic: String): Result<Unit, MqttError>
-}
-```
+**Validation Rules**:
+- `num_clients`: Must be >= 1, <= 1000 (practical limit)
+- `topics_per_client`: Must be >= 1, <= 1000 (practical limit)
+- `max_subscriptions_per_second`: Must be >= 1, <= 10000
+- `keep_alive_secs`: Must be >= 5, <= 300
+- `broker_addr`: Must be valid host:port format
 
-**字段**:
-- `nativeHandle` (Long): Rust 层对象指针，用于 JNI 调用
-- `client`: rumqttc Client 实例（Rust 层）
-- `event_loop`: rumqttc EventLoop 实例（Rust 层）
-- `config`: 连接配置
-- `callbacks`: 回调对象引用
+---
 
-**生命周期**:
-1. **创建**: Android 层调用构造函数，Rust 层创建包装对象
-2. **配置**: 设置连接参数和回调
-3. **连接**: 建立 MQTT 连接
-4. **使用**: 发布/订阅消息
-5. **断开**: 关闭连接
-6. **销毁**: 释放资源，删除 GlobalRef
+### 2. LoadTestResult
 
-**状态转换**:
-- `DISCONNECTED` → `CONNECTING` → `CONNECTED` → `DISCONNECTED`
-- `CONNECTED` → `DISCONNECTING` → `DISCONNECTED`
-- `CONNECTING` → `ERROR` → `DISCONNECTED`
-- `CONNECTED` → `ERROR` → `DISCONNECTED`
+**Description**: Aggregated results from the load test execution.
 
-### MqttConfig (连接配置)
-
-**描述**: 包含 MQTT 连接所需的所有配置参数。
-
-**Rust 层表示**:
+**Fields**:
 ```rust
-struct MqttConfig {
-    broker: String,
-    port: u16,
-    client_id: String,
-    username: Option<String>,
-    password: Option<String>,
-    protocol_version: ProtocolVersion,  // MQTT_3_1_1 或 MQTT_5
-    tls_config: Option<TlsConfig>,
-    keep_alive: u16,
-    clean_session: bool,
+pub struct LoadTestResult {
+    pub config: LoadTestConfig,
+    pub start_time: Instant,
+    pub end_time: Instant,
+    pub duration: Duration,
+    pub success: bool,
+
+    // Connection metrics
+    pub connections: ConnectionMetrics,
+
+    // Subscription metrics
+    pub subscriptions: SubscriptionMetrics,
+
+    // Message metrics (if enabled)
+    pub messages: Option<MessageMetrics>,
+
+    // Resource metrics
+    pub resources: ResourceMetrics,
+
+    // Error summary
+    pub errors: ErrorSummary,
+}
+
+pub struct ConnectionMetrics {
+    pub total_attempts: usize,
+    pub successful_connections: usize,
+    pub failed_connections: usize,
+    pub success_rate: f32,
+    pub latency_histogram: Histogram<u64>,      // Milliseconds
+    pub p50_latency_ms: u64,
+    pub p95_latency_ms: u64,
+    pub p99_latency_ms: u64,
+}
+
+pub struct SubscriptionMetrics {
+    pub total_subscriptions: usize,
+    pub successful_subscriptions: usize,
+    pub failed_subscriptions: usize,
+    pub success_rate: f32,
+    pub latency_histogram: Histogram<u64>,      // Milliseconds
+    pub p50_latency_ms: u64,
+    pub p95_latency_ms: u64,
+    pub p99_latency_ms: u64,
+}
+
+pub struct MessageMetrics {
+    pub messages_published: usize,
+    pub messages_received: usize,
+    pub throughput_per_second: f64,            // Messages/second
+    pub avg_message_size_bytes: usize,
+}
+
+pub struct ResourceMetrics {
+    pub peak_memory_mb: usize,
+    pub final_memory_mb: usize,
+    pub memory_leak_detected: bool,
+    pub max_file_descriptors: usize,
+    pub final_file_descriptors: usize,
 }
 ```
 
-**Android 层表示**:
-```kotlin
-data class MqttConfig(
-    val broker: String,
-    val port: Int = 1883,
-    val clientId: String,
-    val username: String? = null,
-    val password: String? = null,
-    val protocolVersion: ProtocolVersion = ProtocolVersion.MQTT_3_1_1,
-    val tlsConfig: TlsConfig? = null,
-    val keepAlive: Int = 60,
-    val cleanSession: Boolean = true
-)
-```
+**Derived Metrics**:
+- `connections.success_rate` = `successful_connections / total_attempts`
+- `subscriptions.success_rate` = `successful_subscriptions / total_subscriptions`
+- `resources.memory_leak_detected` = true if `final_memory_mb` >= `peak_memory_mb * 0.95` (within 5% of peak after cleanup)
 
-**字段**:
-- `broker` (String): MQTT 服务器地址
-- `port` (Int): 服务器端口（1883 非 TLS，8883 TLS）
-- `clientId` (String): 客户端标识符，必须唯一
-- `username` (String?): 可选用户名
-- `password` (String?): 可选密码
-- `protocolVersion` (ProtocolVersion): MQTT 3.1.1 或 5.0
-- `tlsConfig` (TlsConfig?): TLS 配置，null 表示不使用 TLS
-- `keepAlive` (Int): 心跳间隔（秒）
-- `cleanSession` (Boolean): 是否使用干净会话
+---
 
-**验证规则**:
-- `broker` 不能为空
-- `port` 必须在 1-65535 范围内
-- `clientId` 不能为空，长度不超过 23 字符（MQTT 3.1.1）
-- 如果提供 `username`，`password` 也应该提供（可选但推荐）
+### 3. MetricEvent
 
-### TlsConfig (TLS 配置)
+**Description**: Individual metric events sent from client tasks to the central collector.
 
-**描述**: TLS/SSL 连接配置。
+**Discriminator**: `event_type` enum
 
-**Rust 层表示**:
 ```rust
-struct TlsConfig {
-    ca_cert_path: Option<String>,
-    ca_cert_data: Option<Vec<u8>>,
-    client_cert_path: Option<String>,
-    client_cert_data: Option<Vec<u8>>,
-    client_key_path: Option<String>,
-    client_key_data: Option<Vec<u8>>,
-    server_name: Option<String>,  // SNI
-    verify_hostname: bool,
+pub enum MetricEvent {
+    Connected {
+        client_id: usize,
+        latency_ms: u64,
+        timestamp: Instant,
+    },
+    ConnectionFailed {
+        client_id: usize,
+        error: String,
+        timestamp: Instant,
+    },
+    Subscribed {
+        client_id: usize,
+        topic: String,
+        latency_ms: u64,
+        timestamp: Instant,
+    },
+    SubscriptionFailed {
+        client_id: usize,
+        topic: String,
+        error: String,
+        timestamp: Instant,
+    },
+    MessageReceived {
+        client_id: usize,
+        topic: String,
+        size_bytes: usize,
+        timestamp: Instant,
+    },
+    Disconnected {
+        client_id: usize,
+        reason: DisconnectReason,
+        timestamp: Instant,
+    },
+}
+
+pub enum DisconnectReason {
+    NormalShutdown,
+    ConnectionLost,
+    Error(String),
 }
 ```
 
-**Android 层表示**:
-```kotlin
-data class TlsConfig(
-    val caCertPath: String? = null,
-    val caCertData: ByteArray? = null,
-    val clientCertPath: String? = null,
-    val clientCertData: ByteArray? = null,
-    val clientKeyPath: String? = null,
-    val clientKeyData: ByteArray? = null,
-    val serverName: String? = null,
-    val verifyHostname: Boolean = true
-)
-```
+---
 
-**字段**:
-- `caCertPath` / `caCertData`: CA 证书（路径或内容）
-- `clientCertPath` / `clientCertData`: 客户端证书（路径或内容）
-- `clientKeyPath` / `clientKeyData`: 客户端私钥（路径或内容）
-- `serverName`: 服务器名称（SNI）
-- `verifyHostname`: 是否验证主机名
+### 4. ClientTask
 
-**验证规则**:
-- 至少提供 CA 证书（路径或数据）
-- 如果提供客户端证书，必须同时提供私钥
-- 证书格式必须是 PEM 或 DER
+**Description**: Represents one MQTT client's lifecycle as an async task.
 
-### MqttMessage (MQTT 消息)
-
-**描述**: 表示一条 MQTT 消息。
-
-**Rust 层表示**:
+**Fields**:
 ```rust
-// 使用 rumqttc::Publish
-struct MqttMessage {
-    topic: String,
-    payload: Vec<u8>,
-    qos: QoS,
-    retain: bool,
-    packet_id: Option<u16>,
+pub struct ClientTask {
+    pub id: usize,
+    pub client: AsyncClient,
+    pub eventloop: EventLoop,
+    pub config: ClientConfig,
+    pub metrics_tx: Sender<MetricEvent>,
+    pub shutdown_rx: Receiver<ShutdownSignal>,
+}
+
+pub struct ClientConfig {
+    pub broker_addr: String,
+    pub client_id: String,
+    pub topics: Vec<TopicConfig>,
+    pub keep_alive: Duration,
+    pub mqtt_version: MqttVersion,
+}
+
+pub struct TopicConfig {
+    pub name: String,
+    pub qos: QoS,
+    pub expected_messages: usize,
 }
 ```
 
-**Android 层表示**:
-```kotlin
-data class MqttMessage(
-    val topic: String,
-    val payload: ByteArray,
-    val qos: QoS = QoS.AT_MOST_ONCE,
-    val retain: Boolean = false,
-    val packetId: Int? = null
-)
+**State Transitions**:
+```
+Initialized → Connecting → Connected → Subscribing → Subscribed
+                         ↓            ↓             ↓
+                    Failed ←──── Failed ←────── Failed ←─────
+                                           ↓
+                                    SteadyState
+                                           ↓
+                                    ShuttingDown
+                                           ↓
+                                    Completed / Failed
 ```
 
-**字段**:
-- `topic` (String): 消息主题
-- `payload` (ByteArray): 消息载荷
-- `qos` (QoS): 服务质量级别（0, 1, 2）
-- `retain` (Boolean): 是否保留消息
-- `packetId` (Int?): 数据包 ID（QoS > 0 时使用）
+---
 
-**验证规则**:
-- `topic` 不能为空，符合 MQTT 主题规范
-- `payload` 可以为空
-- `qos` 必须在 0-2 范围内
+### 5. MetricsCollector
 
-### ProtocolVersion (协议版本)
+**Description**: Central collector that aggregates metrics from all client tasks.
 
-**描述**: MQTT 协议版本枚举。
-
-**值**:
-- `MQTT_3_1_1`: MQTT 3.1.1 协议
-- `MQTT_5`: MQTT 5.0 协议
-
-### QoS (服务质量)
-
-**描述**: MQTT 服务质量级别。
-
-**值**:
-- `AT_MOST_ONCE` (0): 最多一次
-- `AT_LEAST_ONCE` (1): 至少一次
-- `EXACTLY_ONCE` (2): 恰好一次
-
-### ConnectionState (连接状态)
-
-**描述**: MQTT 连接状态。
-
-**值**:
-- `DISCONNECTED`: 未连接
-- `CONNECTING`: 连接中
-- `CONNECTED`: 已连接
-- `DISCONNECTING`: 断开中
-- `ERROR`: 错误状态
-
-### MqttError (错误类型)
-
-**描述**: MQTT 操作错误。
-
-**Rust 层表示**:
+**Fields**:
 ```rust
-enum MqttError {
-    InvalidConfig(String),
-    ConnectionFailed(String),
-    NetworkError(String),
-    ProtocolError(String),
-    Timeout,
-    NotConnected,
-    InvalidTopic(String),
-    InvalidQoS,
-    // ...
+pub struct MetricsCollector {
+    pub config: LoadTestConfig,
+    pub event_rx: Receiver<MetricEvent>,
+    pub result: LoadTestResult,
+
+    // Internal tracking
+    pub connected_clients: HashSet<usize>,
+    pub subscriptions_per_client: HashMap<usize, usize>,
+    pub errors: Vec<MetricEvent>,
 }
 ```
 
-**Android 层表示**:
-```kotlin
-sealed class MqttError {
-    data class InvalidConfig(val message: String) : MqttError()
-    data class ConnectionFailed(val message: String) : MqttError()
-    data class NetworkError(val message: String) : MqttError()
-    data class ProtocolError(val message: String) : MqttError()
-    object Timeout : MqttError()
-    object NotConnected : MqttError()
-    data class InvalidTopic(val message: String) : MqttError()
-    object InvalidQoS : MqttError()
+**Relationships**:
+- Receives `MetricEvent` from 100 `ClientTask` instances via channel
+- Aggregates into `LoadTestResult` structure
+- One-to-many: One collector, many clients
+
+---
+
+### 6. LoadTestOrchestrator
+
+**Description**: Main test controller that manages the entire load test lifecycle.
+
+**Fields**:
+```rust
+pub struct LoadTestOrchestrator {
+    pub config: LoadTestConfig,
+    pub tasks: Vec<JoinHandle<ClientResult>>,
+    pub collector: MetricsCollector,
+    pub system_checker: SystemResourceChecker,
+}
+
+pub struct ClientResult {
+    pub client_id: usize,
+    pub success: bool,
+    pub connected: bool,
+    pub subscribed: bool,
+    pub messages_received: usize,
+    pub error: Option<String>,
 }
 ```
 
-## 关系
+**Responsibilities**:
+1. Pre-flight resource checks
+2. Spawn 100 client tasks
+3. Coordinate test phases
+4. Collect results
+5. Generate reports
+6. Clean shutdown
 
-- `MqttClient` **has one** `MqttConfig` (配置)
-- `MqttConfig` **may have one** `TlsConfig` (可选 TLS 配置)
-- `MqttClient` **publishes** `MqttMessage` (发布消息)
-- `MqttClient` **receives** `MqttMessage` (接收消息)
-- `MqttClient` **has state** `ConnectionState` (连接状态)
+---
 
-## 数据转换
+## Relationships
 
-### Rust → Android
+```mermaid
+classDiagram
+    LoadTestOrchestrator "1" --> "1" MetricsCollector
+    LoadTestOrchestrator "1" --> "100" ClientTask
+    LoadTestOrchestrator "1" --> "1" SystemResourceChecker
+    LoadTestOrchestrator "1" --> "1" LoadTestConfig
+    ClientTask "1" --> "1" ClientConfig
+    ClientTask "1" --> "1" AsyncClient
+    ClientTask "1..100" --> "*" MetricEvent
+    MetricsCollector "1" --> "*" MetricEvent
+    MetricsCollector "1" --> "1" LoadTestResult
+    LoadTestResult "1" --> "1" ConnectionMetrics
+    LoadTestResult "1" --> "1" SubscriptionMetrics
+    LoadTestResult "1" --> "0..1" MessageMetrics
+    LoadTestResult "1" --> "1" ResourceMetrics
+```
 
-- `String` → `String` (UTF-8 编码)
-- `Vec<u8>` → `ByteArray`
-- `i32` → `Int`
-- `bool` → `Boolean`
-- `Option<T>` → `T?` (Kotlin nullable)
-- `rumqttc::Publish` → `MqttMessage`
-- `rumqttc::QoS` → `QoS` (枚举映射)
+---
 
-### Android → Rust
+## Data Flow
 
-- `String` → `String` (UTF-8 解码)
-- `ByteArray` → `Vec<u8>`
-- `Int` → `i32`
-- `Boolean` → `bool`
-- `T?` → `Option<T>`
-- `MqttConfig` → `rumqttc::MqttOptions`
-- `TlsConfig` → `rumqttc::Transport::Tls`
+1. **Configuration**: User provides `LoadTestConfig` (CLI args or config file)
+2. **Initialization**: `LoadTestOrchestrator` validates config and checks resources
+3. **Task Spawning**: Orchestrator spawns 100 `ClientTask` instances, each with:
+   - Unique `client_id` (0-99)
+   - `AsyncClient` with unique client ID
+   - 100 `TopicConfig` entries (e.g., `client-0/topic-0` through `client-0/topic-99`)
+   - `metrics_tx` channel sender
+4. **Metric Collection**: Each `ClientTask` emits `MetricEvent`s as operations complete
+5. **Aggregation**: `MetricsCollector` aggregates events into histograms and counters
+6. **Result Generation**: At test end, `LoadTestResult` is constructed with all metrics
+7. **Reporting**: Results exported to console, CSV, and optional JSON
 
-## 内存管理
+---
 
-- **Rust 对象**: 使用 `Box<>` 分配，通过 `nativeHandle` (Long) 传递给 Android
-- **Java 对象引用**: 使用 `GlobalRef` 持有，在客户端销毁时释放
-- **字符串**: JNI 字符串自动管理，但需要注意 UTF-8 编码/解码
-- **字节数组**: 通过 JNI 直接访问，避免不必要的复制
+## Validation Rules
+
+### LoadTestConfig Validation
+```rust
+impl LoadTestConfig {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if self.num_clients == 0 {
+            return Err(ConfigError::InvalidValue("num_clients must be >= 1"));
+        }
+        if self.num_clients > 1000 {
+            return Err(ConfigError::InvalidValue("num_clients cannot exceed 1000"));
+        }
+        if self.topics_per_client == 0 {
+            return Err(ConfigError::InvalidValue("topics_per_client must be >= 1"));
+        }
+        if self.num_clients * self.topics_per_client > 100_000 {
+            return Err(ConfigError::InvalidValue("Total subscriptions cannot exceed 100,000"));
+        }
+        Ok(())
+    }
+}
+```
+
+### LoadTestResult Validation
+```rust
+impl LoadTestResult {
+    pub fn meets_requirements(&self) -> bool {
+        // Connection success rate >= 95%
+        if self.connections.success_rate < 0.95 {
+            return false;
+        }
+        // Subscription success rate >= 95%
+        if self.subscriptions.success_rate < 0.95 {
+            return false;
+        }
+        // P95 connection latency <= 500ms
+        if self.connections.p95_latency_ms > 500 {
+            return false;
+        }
+        // No memory leaks
+        if self.resources.memory_leak_detected {
+            return false;
+        }
+        true
+    }
+}
+```
+
+---
+
+## Storage Strategy
+
+All data is in-memory during test execution. Post-test:
+- `LoadTestResult` serialized to JSON for archival
+- Metrics exported to CSV for analysis
+- Optional: Metrics pushed to Prometheus endpoint
+
+---
+
+## Performance Considerations
+
+- **Channel Buffering**: `tokio::sync::mpsc` channels with buffer size 1000 to prevent blocking
+- **Histogram Precision**: `hdrhistogram` with configurable precision (default: 2 significant digits)
+- **Memory**: Expected usage ~2GB for 100 clients with 10,000 subscriptions
+- **Concurrency**: All 100 clients run in parallel on tokio multi-threaded runtime
+
+---
+
+## Migration Notes
+
+N/A - New feature, no existing data to migrate.

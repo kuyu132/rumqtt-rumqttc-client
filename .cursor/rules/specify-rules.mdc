@@ -3,6 +3,8 @@
 Auto-generated from all feature plans. Last updated: 2026-02-06
 
 ## Active Technologies
+- Rust 2021 Edition, Minimum Rust 1.64.0 + rumqttc 0.25.1, tokio (async runtime), tracing (logging), metrics (performance monitoring) (001-rustjni-integration)
+- N/A (in-memory load testing) (001-rustjni-integration)
 
 - Rust 1.64.0+ (edition 2021), Kotlin/Java (Android SDK), Android API 21+ (001-rustjni-integration)
 
@@ -22,6 +24,7 @@ cargo test [ONLY COMMANDS FOR ACTIVE TECHNOLOGIES][ONLY COMMANDS FOR ACTIVE TECH
 Rust 1.64.0+ (edition 2021), Kotlin/Java (Android SDK), Android API 21+: Follow standard conventions
 
 ## Recent Changes
+- 001-rustjni-integration: Added Rust 2021 Edition, Minimum Rust 1.64.0 + rumqttc 0.25.1, tokio (async runtime), tracing (logging), metrics (performance monitoring)
 - 001-rustjni-integration: Added [if applicable, e.g., PostgreSQL, CoreData, files or N/A]
 
 - 001-rustjni-integration: Added Rust 1.64.0+ (edition 2021), Kotlin/Java (Android SDK), Android API 21+

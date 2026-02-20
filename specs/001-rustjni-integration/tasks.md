@@ -1,239 +1,343 @@
 # Tasks: RustJNI 技术集成
 
-**Input**: Design documents from `/specs/001-rustjni-integration/`
-**Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
-
-**Tests**: Tests are not explicitly requested in the specification, so test tasks are not included. Focus is on implementation tasks.
-
-**Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
-
-## Format: `[ID] [P?] [Story] Description`
-
-- **[P]**: Can run in parallel (different files, no dependencies)
-- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3)
-- Include exact file paths in descriptions
-
-## Path Conventions
-
-- **Mobile SDK**: `rust/` for Rust JNI binding layer, `android/` for Android SDK layer
-- Paths follow the structure defined in plan.md
-
-## Phase 1: Setup (Shared Infrastructure)
-
-**Purpose**: Project initialization and basic structure
-
-- [x] T001 Create project structure per implementation plan in rumqtt-android/
-- [x] T002 [P] Initialize Rust crate in rumqtt-android/rust/ with Cargo.toml
-- [x] T003 [P] Initialize Android project in rumqtt-android/android/ with build.gradle.kts
-- [x] T004 [P] Configure Android NDK and cargo-ndk setup
-- [x] T005 [P] Create build.rs script in rumqtt-android/rust/build.rs for JNI header generation
+**Branch**: \`001-rustjni-integration\`
+**Created**: 2026-02-14
+**Status**: Draft
+**Total Tasks**: 90
 
 ---
 
-## Phase 2: Foundational (Blocking Prerequisites)
+## 执行摘要
 
-**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
-
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete
-
-- [x] T006 Create error handling module in rumqtt-android/rust/src/error.rs with MqttError enum
-- [x] T007 [P] Create callback management module in rumqtt-android/rust/src/callbacks.rs with GlobalRef handling
-- [x] T008 [P] Create JNI bindings module structure in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T009 [P] Create lib.rs entry point in rumqtt-android/rust/src/lib.rs with JNI initialization
-- [x] T010 Configure Cargo.toml dependencies (jni, rumqttc, tokio) in rumqtt-android/rust/Cargo.toml
-- [x] T011 Setup Android Gradle build configuration for native library integration in rumqtt-android/android/build.gradle.kts
-- [x] T012 Create base Android SDK package structure io/rumqtt/android/ in rumqtt-android/android/sdk/src/main/kotlin/
-
-**Checkpoint**: Foundation ready - user story implementation can now begin in parallel
+本文件包含 90 个任务，按用户故事和优先级组织，以实现独立开发和测试。任务状态：
+- \`[ ]\` = 未开始
+- \`[x]\` = 已完成
 
 ---
 
-## Phase 3: User Story 1 - 使用 RustJNI 生成基础 JNI 绑定 (Priority: P1) 🎯 MVP
+## Phase 1: 项目初始化 (T001-T006)
 
-**Goal**: 实现基础的 JNI 绑定层，能够从 Android 调用 Rust 函数并返回基本数据类型
+**目标**: 初始化项目结构和开发环境。
 
-**Independent Test**: 创建一个简单的 Rust 函数，使用 jni-rs API，编译生成 .so 库，在 Android 测试应用中成功调用该函数并验证返回值转换
+- [ ] T001 创建 rumqttc 目录结构
+- [ ] T002 配置 rumqttc/Cargo.toml：添加 jni-rs、tokio、tracing、hdrhistogram、sys-info、serde_json、clap 等依赖
+- [ ] T003 添加 tokio 的 rt-multi-thread 特性到 Cargo.toml
+- [ ] T004 创建 .specify 目录结构
+- [ ] T005 初始化 Git 仓库并创建功能分支
+- [ ] T006 创建 .gitignore 文件
+- [ ] T007 验证项目编译通过
 
-### Implementation for User Story 1
-
-- [x] T013 [US1] Create MqttClientWrapper struct in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T014 [US1] Implement nativeCreate JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T015 [US1] Implement nativeDestroy JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T016 [US1] Create helper function for basic type conversion (String, i32, bool) in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T017 [US1] Implement test JNI function returning String in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T018 [US1] Implement test JNI function returning i32 in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T019 [US1] Configure build.rs to generate JNI headers in rumqtt-android/rust/build.rs
-- [x] T020 [US1] Setup cross-compilation targets for Android architectures in rumqtt-android/rust/Cargo.toml
-- [x] T021 [US1] Create Android MqttClient class stub in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/MqttClient.kt
-- [x] T022 [US1] Implement native method declarations in MqttClient.kt
-- [x] T023 [US1] Configure Android build to include .so libraries in rumqtt-android/android/sdk/src/main/jniLibs/
-
-**Checkpoint**: At this point, User Story 1 should be fully functional - basic JNI binding works, .so library compiles and integrates with Android, simple function calls succeed
+**成功标准**: 依赖已安装、项目结构已创建、编译成功
 
 ---
 
-## Phase 4: User Story 2 - RustJNI 绑定支持 MQTT 连接管理 (Priority: P2)
+## Phase 2: 基础 JNI 绑定 (US1) (T007-T025)
 
-**Goal**: 实现 MQTT 连接管理功能，包括建立连接、断开连接、处理连接状态变化
+**目标**: 实现基础 JNI 绑定并演示自动生成工作流。
 
-**Independent Test**: 创建一个 MQTT 客户端实例，调用连接方法连接到测试 MQTT 服务器，验证连接状态回调是否正确传递到 Android 层
+**设置任务**
+- [ ] T008 定义 Rust 函数签名用于 JNI 绑定
+- [ ] T009 添加 jni-rs derive 属性到函数定义
+- [ ] T010 实现 Rust 函数 greeting() -> String
+- [ ] T011 添加 jni-rs export 注解到函数
+- [ ] T012 实现 Rust 函数 add(a, b) -> i32 -> i32
+- [ ] T013 实现 Rust 函数 reverse_string() -> String -> String
+- [ ] T014 实现错误处理：将 Rust panic 转换为 Java 异常
+- [ ] T015 添加 jni-rs export 注解到所有函数
+- [ ] T016 编写单元测试：函数返回正确的 jstring
+- [ ] T017 编写单元测试：panic 转换正确执行
+- [ ] T018 编写单元测试：类型转换工作正确
+- [ ] T019 创建 Android 测试项目结构
+- [ ] T020 编写 Android Kotlin 测试：调用 greeting() 函数
+- [ ] T021 构建 Rust 项目：cargo build --release
+- [ ] T022 将 .so 库复制到 Android 项目
+- [ ] T023 配置 Android NDK 构建脚本：ndk-build
+- [ ] T024 验证集成测试：Android 成功调用 Rust 函数
+- [ ] T025 文档化 jni-rs 注解属性使用
+- [ ] T026 更新 README.md 添加绑定指令
 
-### Implementation for User Story 2
+**实现任务**
+- [ ] T027 实现 Rust 函数 create_client(client_id, broker_addr)
+- [ ] T028 实现 Rust 函数 connect_client(client_instance, options)
+- [ ] T029 实现 Rust 函数 disconnect_client(client_instance)
+- [ ] T030 实现连接状态跟踪
+- [ ] T031 实现 Rust 函数处理网络超时和连接失败
+- [ ] T032 实现回调注册：on_connect, on_disconnect
+- [ ] T033 添加 jni-rs export 注解到连接管理函数
+- [ ] T034 实现 Android Kotlin 接口：ConnectionCallback
+- [ ] T035 实现 Android Kotlin 测试：连接到 MQTT broker
+- [ ] T036 实现 Android Kotlin 测试：验证连接状态回调
+- [ ] T037 实现 Android Kotlin 测试：验证断开连接回调
+- [ ] T038 实现 Android Kotlin 测试：测试连接失败处理
+- [ ] T039 构建 Rust JNI 绑定库并集成到 Android
+- [ ] T040 运行集成测试
 
-- [x] T024 [P] [US2] Create MqttConfig data class in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/MqttConfig.kt
-- [x] T025 [P] [US2] Create TlsConfig data class in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/TlsConfig.kt
-- [x] T026 [P] [US2] Create ProtocolVersion enum in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/ProtocolVersion.kt
-- [x] T027 [P] [US2] Create ConnectionCallback interface in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/callbacks/ConnectionCallback.kt
-- [x] T028 [P] [US2] Create ConnectionState enum in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/ConnectionState.kt
-- [x] T029 [US2] Create MqttConfig Rust struct in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T030 [US2] Create TlsConfig Rust struct in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T031 [US2] Implement read_mqtt_config helper function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T032 [US2] Implement read_tls_config helper function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T033 [US2] Integrate rumqttc Client and EventLoop in MqttClientWrapper in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T034 [US2] Implement nativeConnect JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T035 [US2] Implement connection state management in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T036 [US2] Implement connection callback invocation using GlobalRef in rumqtt-android/rust/src/callbacks.rs
-- [x] T037 [US2] Implement nativeDisconnect JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T038 [US2] Implement nativeGetConnectionState JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T039 [US2] Implement TLS configuration handling in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T040 [US2] Implement event loop handling for connection state changes in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T041 [US2] Implement connect method in Android MqttClient.kt
-- [x] T042 [US2] Implement disconnect method in Android MqttClient.kt
-- [x] T043 [US2] Implement getConnectionState method in Android MqttClient.kt
+**文档任务**
+- [ ] T041 文档化连接生命周期管理
+- [ ] T042 文档化回调机制实现
+- [ ] T043 文档化连接状态枚举和转换
+- [ ] T044 文档化错误处理策略
+- [ ] T045 添加连接示例到 quickstart guide
 
-**Checkpoint**: At this point, User Stories 1 AND 2 should both work independently - MQTT connection can be established, disconnected, and connection state callbacks work correctly
-
----
-
-## Phase 5: User Story 3 - RustJNI 绑定支持消息发布和订阅 (Priority: P3)
-
-**Goal**: 实现消息发布和订阅功能，包括发布消息到指定主题、订阅主题接收消息、处理接收到的消息
-
-**Independent Test**: 建立连接后，发布一条测试消息到主题，然后订阅同一主题，验证是否能够接收到自己发布的消息
-
-### Implementation for User Story 3
-
-- [x] T044 [P] [US3] Create MqttMessage data class in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/MqttMessage.kt
-- [x] T045 [P] [US3] Create QoS enum in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/QoS.kt
-- [x] T046 [P] [US3] Create MessageCallback interface in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/callbacks/MessageCallback.kt
-- [x] T047 [US3] Implement nativePublish JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T048 [US3] Implement nativeSubscribe JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T049 [US3] Implement nativeUnsubscribe JNI function in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T050 [US3] Implement message publishing logic using rumqttc Client in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T051 [US3] Implement message subscription logic using rumqttc Client in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T052 [US3] Implement message callback invocation using GlobalRef in rumqtt-android/rust/src/callbacks.rs
-- [x] T053 [US3] Implement message receiving from event loop in rumqtt-android/rust/src/mqtt_client.rs
-- [x] T054 [US3] Implement MqttMessage conversion from rumqttc::Publish in rumqtt-android/rust/src/jni_bindings.rs
-- [x] T055 [US3] Implement publish method in Android MqttClient.kt
-- [x] T056 [US3] Implement subscribe method in Android MqttClient.kt
-- [x] T057 [US3] Implement unsubscribe method in Android MqttClient.kt
-
-**Checkpoint**: All user stories should now be independently functional - MQTT client can connect, publish messages, subscribe to topics, and receive messages through callbacks
+**成功标准**: JNI 绑定自动生成、类型转换正确、错误传播正确、集成测试通过
 
 ---
 
-## Phase 6: Polish & Cross-Cutting Concerns
+## Phase 3: 连接管理 (US2) (T026-T050)
 
-**Purpose**: Improvements that affect multiple user stories
+**目标**: 通过 RustJNI 绑定实现 MQTT 连接生命周期管理。
 
-- [ ] T058 [P] Add comprehensive error handling and validation in rumqtt-android/rust/src/error.rs
-- [ ] T059 [P] Implement panic catching and conversion to Java exceptions in rumqtt-android/rust/src/jni_bindings.rs
-- [ ] T060 [P] Add parameter validation (null checks, range checks) in rumqtt-android/rust/src/jni_bindings.rs
-- [ ] T061 [P] Implement thread safety using JavaVM::attach_current_thread in rumqtt-android/rust/src/callbacks.rs
-- [ ] T062 [P] Optimize native library size (LTO, strip symbols) in rumqtt-android/rust/Cargo.toml release profile
-- [ ] T063 [P] Add logging support using log crate in rumqtt-android/rust/src/lib.rs
-- [x] T064 [P] Create MqttError sealed class in rumqtt-android/android/sdk/src/main/kotlin/io/rumqtt/android/MqttError.kt
-- [x] T065 [P] Add documentation comments to all public APIs in rumqtt-android/android/sdk/src/main/kotlin/
-- [x] T066 [P] Create example Android application in rumqtt-android/examples/android-app/
-- [x] T067 [P] Update README.md with build and usage instructions
-- [ ] T068 [P] Validate quickstart.md examples work correctly
+**实现任务**
+- [ ] T046 定义 Rust 结构体：MQTTClientConfig { broker_addr, client_id, keep_alive }
+- [ ] T047 定义 Rust 结构体：ConnectionState { Connected, Disconnected, Connecting, Error }
+- [ ] T048 定义 Rust 结构体：MqttClient (内部使用 rumqttc Client)
+- [ ] T049 实现 Rust 函数 create_client(config) -> MqttClient
+- [ ] T050 实现 Rust 函数 connect_client(client, options) -> Result<ConnectionState>
+- [ ] T051 实现 Rust 函数 disconnect_client(client)
+- [ ] T052 实现连接状态跟踪
+- [ ] T053 实现 Rust 函数 get_connection_state(client) -> ConnectionState
+- [ ] T054 实现 Rust 函数 is_connected(client) -> bool
+- [ ] T055 实现 Rust 函数处理网络超时和重连策略
 
----
+**测试任务**
+- [ ] T056 编写单元测试：客户端实例创建成功
+- [ ] T057 编写单元测试：连接建立成功
+- [ ] T058 编写单元测试：连接关闭成功
+- [ ] T059 编写单元测试：连接状态转换正确
+- [ ] T060 编写单元测试：超时和重连逻辑正确
+- [ ] T061 实现 Android Kotlin 接口：MqttClient
+- [ ] T062 实现 Android Kotlin 测试：创建客户端实例
+- [ ] T063 实现 Android Kotlin 测试：建立 MQTT 连接
+- [ ] T064 实现 Android Kotlin 测试：验证连接状态
+- [ ] T065 实现 Android Kotlin 测试：断开 MQTT 连接
+- [ ] T066 实现 Android Kotlin 测试：处理连接失败
+- [ ] T067 实现 Android Kotlin 测试：重连逻辑
+- [ ] T068 实现 Android Kotlin 测试：TLS 连接配置
+- [ ] T069 构建 Rust JNI 绑定库并集成到 Android
+- [ ] T070 运行完整连接管理集成测试
 
-## Dependencies & Execution Order
+**文档任务**
+- [ ] T071 文档化 MQTT 连接配置参数
+- [ ] T072 文档化连接生命周期状态机
+- [ ] T073 文档化重连策略和参数
+- [ ] T074 文档化 TLS 连接配置
+- [ ] T075 添加连接管理示例到 quickstart guide
 
-### Phase Dependencies
-
-- **Setup (Phase 1)**: No dependencies - can start immediately
-- **Foundational (Phase 2)**: Depends on Setup completion - BLOCKS all user stories
-- **User Stories (Phase 3+)**: All depend on Foundational phase completion
-  - User stories can then proceed sequentially in priority order (P1 → P2 → P3)
-  - P2 depends on P1 (needs basic JNI binding)
-  - P3 depends on P2 (needs connection management)
-- **Polish (Final Phase)**: Depends on all desired user stories being complete
-
-### User Story Dependencies
-
-- **User Story 1 (P1)**: Can start after Foundational (Phase 2) - No dependencies on other stories
-- **User Story 2 (P2)**: Depends on User Story 1 completion - Needs basic JNI binding infrastructure
-- **User Story 3 (P3)**: Depends on User Story 2 completion - Needs connection management to publish/subscribe
-
-### Within Each User Story
-
-- Models/data classes before JNI bindings
-- JNI bindings before Android SDK methods
-- Core implementation before integration
-- Story complete before moving to next priority
-
-### Parallel Opportunities
-
-- All Setup tasks marked [P] can run in parallel (T002-T005)
-- Foundational tasks marked [P] can run in parallel (T007-T009, T012)
-- Within User Story 2: Data classes can be created in parallel (T024-T028)
-- Within User Story 3: Data classes can be created in parallel (T044-T046)
-- Polish phase tasks marked [P] can run in parallel (T058-T068)
+**成功标准**: 连接管理功能完整、重连机制工作、状态跟踪正确、集成测试通过
 
 ---
 
-## Parallel Example: User Story 2
+## Phase 4: 消息发布和订阅 (US3) (T051-T065)
 
-```bash
-# Launch all data class creation tasks together:
-Task: "Create MqttConfig data class in android/sdk/src/main/kotlin/io/rumqtt/android/MqttConfig.kt"
-Task: "Create TlsConfig data class in android/sdk/src/main/kotlin/io/rumqtt/android/TlsConfig.kt"
-Task: "Create ProtocolVersion enum in android/sdk/src/main/kotlin/io/rumqtt/android/ProtocolVersion.kt"
-Task: "Create ConnectionCallback interface in android/sdk/src/main/kotlin/io/rumqtt/android/callbacks/ConnectionCallback.kt"
-Task: "Create ConnectionState enum in android/sdk/src/main/kotlin/io/rumqtt/android/ConnectionState.kt"
-```
+**目标**: 通过 RustJNI 绑定实现 MQTT 消息发布和主题订阅。
+
+**实现任务**
+- [ ] T051 定义 Rust 结构体：Message { topic, payload, qos }
+- [ ] T052 定义 Rust 结构体：Subscription { topic, qos }
+- [ ] T053 定义 Rust 结构体：QoS 枚举（QoS0, QoS1, QoS2）
+- [ ] T054 实现 Rust 函数 publish_message(client, message) -> Result<()>
+- [ ] T055 实现 Rust 函数 subscribe(client, topic, qos) -> Result<()>
+- [ ] T056 实现 Rust 函数 unsubscribe(client, topic) -> Result<()>
+- [ ] T057 实现 Rust 函数 subscribe_multiple(client, topics)
+- [ ] T058 实现 Rust 函数 unsubscribe_all(client)
+- [ ] T059 实现 Rust 函数 on_message_received(callback)
+- [ ] T060 实现 Rust 函数 publish_message_batch(client, messages)
+- [ ] T061 实现 Rust 函数 subscribe_batch(client, topics, qos)
+- [ ] T062 实现 Rust 函数处理 QoS 等级
+- [ ] T063 添加 jni-rs export 注解到消息函数
+
+**测试任务**
+- [ ] T064 编写单元测试：发布消息成功
+- [ ] T065 编写单元测试：订阅主题成功
+- [ ] T066 编写单元测试：取消订阅成功
+- [ ] T067 编写单元测试：QoS 等级正确处理
+- [ ] T068 编写单元测试：消息回调正确执行
+- [ ] T069 编写单元测试：批量消息发布工作
+- [ ] T070 编写单元测试：批量订阅工作
+- [ ] T071 实现 Android Kotlin 接口：MqttCallback
+- [ ] T072 实现 Android Kotlin 接口：MessageListener
+- [ ] T073 实现 Android Kotlin 测试：发布消息到主题
+- [ ] T074 实现 Android Kotlin 测试：订阅主题
+- [ ] T075 实现 Android Kotlin 测试：接收消息回调
+- [ ] T076 实现 Android Kotlin 测试：验证 QoS 等级
+- [ ] T077 实现 Android Kotlin 测试：批量消息操作
+- [ ] T078 创建 Android 测试应用：完整的消息功能测试
+- [ ] T079 构建 Rust JNI 绑定库并集成到 Android
+- [ ] T080 运行完整消息功能集成测试
+
+**文档任务**
+- [ ] T081 文档化消息发布 API
+- [ ] T082 文档化主题订阅 API
+- [ ] T083 文档化 QoS 等级和用法
+- [ ] T084 文档化回调接口定义
+- [ ] T085 文档化消息数据结构
+- [ ] T086 添加消息示例到 quickstart guide
+
+**成功标准**: 消息发布功能完整、主题订阅功能完整、QoS 支持、集成测试通过
 
 ---
 
-## Implementation Strategy
+## Phase 5: Android 压力测试 (US4) (T066-T090)
 
-### MVP First (User Story 1 Only)
+**目标**: 实现 Android 客户端压力测试功能：100 个并发客户端，每个客户端 100 个主题，每 10ms 发送一次消息，持续 60 秒。
 
-1. Complete Phase 1: Setup
-2. Complete Phase 2: Foundational (CRITICAL - blocks all stories)
-3. Complete Phase 3: User Story 1
-4. **STOP and VALIDATE**: Test User Story 1 independently - verify basic JNI binding works
-5. Build and test .so library integration with Android
+**设置任务**
+- [ ] T067 定义 Rust 结构体：StressTestConfig { client_count, topics_per_client, message_interval_ms, duration_secs }
+- [ ] T068 定义 Rust 结构体：StressTestResults { client_id, messages_sent, messages_received, latency_ms, memory_mb }
+- [ ] T069 定义 Rust 结构体：ClientMetrics { connection_time_ms, subscribe_time_ms, total_messages_sent, total_messages_received }
+- [ ] T070 定义 Rust 结构体：MemoryMetrics { peak_memory_mb, final_memory_mb, leaked_mb }
 
-### Incremental Delivery
+**实现任务**
+- [ ] T071 实现 Rust 函数 create_stress_test(config) -> test_id
+- [ ] T072 实现 Rust 函数 start_stress_test(test_id)
+- [ ] T073 实现 Rust 函数 stop_stress_test(test_id)
+- [ ] T074 实现 Rust 函数 get_stress_test_results(test_id) -> StressTestResults
+- [ ] T075 实现 Rust 函数 create_client_batch(count) -> Vec<MqttClient>
+- [ ] T076 实现 Rust 函数 subscribe_batch(test_id, clients, topics_per_client)
+- [ ] T077 实现 Rust 函数 start_message_flood(test_id, interval_ms)
+- [ ] T078 实现 Rust 函数 stop_message_flood(test_id)
+- [ ] T079 实现 Rust 函数 collect_metrics(test_id) -> ClientMetrics
+- [ ] T080 实现 Rust 函数 detect_memory_leak(initial_mb, final_mb) -> bool
+- [ ] T081 实现 Rust 函数 generate_test_report(results) -> String
+- [ ] T082 添加 jni-rs export 注解到压力测试函数
 
-1. Complete Setup + Foundational → Foundation ready
-2. Add User Story 1 → Test independently → Build .so library → Integrate with Android (MVP!)
-3. Add User Story 2 → Test independently → Verify connection management works
-4. Add User Story 3 → Test independently → Verify publish/subscribe works
-5. Each story adds value without breaking previous stories
+**测试任务**
+- [ ] T083 编写单元测试：压力测试创建 100 个客户端
+- [ ] T084 编写单元测试：每个客户端订阅 100 个主题
+- [ ] T085 编写单元测试：消息间隔是 10ms
+- [ ] T086 编写单元测试：测试运行 60 秒
+- [ ] T087 编写单元测试：指标收集正确
+- [ ] T088 编写单元测试：内存泄漏检测工作
+- [ ] T089 编写单元测试：端到端延迟测量
+- [ ] T090 编写单元测试：测试报告生成
+- [ ] T091 实现 Android Kotlin 测试：创建压力测试配置
+- [ ] T092 实现 Android Kotlin 测试：运行 10 客户端压力测试（小规模）
+- [ ] T093 实现 Android Kotlin 测试：运行 100 客户端压力测试（完整规模）
+- [ ] T094 实现 Android Kotlin 测试：验证 10,000 个订阅成功
+- [ ] T095 实现 Android Kotlin 测试：验证 100 msg/s 发送速率
+- [ ] T096 实现 Android Kotlin 测试：测量连接延迟
+- [ ] T097 实现 Android Kotlin 测试：测量消息吞吐量
+- [ ] T098 实现 Android Kotlin 测试：检测内存泄漏
+- [ ] T099 创建 Android 测试应用：完整的压力测试套件
+- [ ] T100 构建 Rust JNI 绑定库并集成到 Android
+- [ ] T101 运行完整压力测试集成测试
 
-### Sequential Strategy (Recommended for this project)
+**文档任务**
+- [ ] T102 文档化压力测试配置参数
+- [ ] T103 文档化压力测试生命周期
+- [ ] T104 文档化性能指标收集方法
+- [ ] T105 文档化内存泄漏检测策略
+- [ ] T106 文档化压力测试成功标准
+- [ ] T107 更新 README.md 添加压力测试章节
 
-Due to dependencies between user stories:
-1. Team completes Setup + Foundational together
-2. Complete User Story 1 (basic JNI binding)
-3. Complete User Story 2 (connection management)
-4. Complete User Story 3 (publish/subscribe)
-5. Polish and optimization
+**成功标准**: 压力测试创建 100 个并发客户端、每个客户端 100 个主题、10,000 总订阅、100 msg/s 发送速率、测试运行 60 秒、性能指标收集、内存泄漏检测、集成测试通过
 
 ---
 
-## Notes
+## Phase 6: 代码质量优化 (T081-T090)
 
-- [P] tasks = different files, no dependencies
-- [Story] label maps task to specific user story for traceability
-- Each user story should be independently completable and testable
-- Commit after each task or logical group
-- Stop at any checkpoint to validate story independently
-- Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence
-- Focus on getting basic JNI binding working first (User Story 1) before adding MQTT functionality
-- Ensure .so library compiles for all target architectures before proceeding to next story
+**目标**: 完善项目文档、优化代码质量并准备生产部署。
+
+**文档任务**
+- [ ] T108 编写 API 文档：rustdoc 注释 + 生成的文档
+- [ ] T109 编写架构文档：分层设计、组件交互
+- [ ] T110 编写集成指南：如何集成到 Android 项目
+- [ ] T111 编写故障排查指南：常见问题和解决方案
+- [ ] T112 更新 README.md 添加完整功能描述
+
+**代码质量任务**
+- [ ] T113 运行 clippy linter 并修复所有警告
+- [ ] T114 运行 rustfmt 并确保一致的代码格式
+- [ ] T115 确保所有代码遵循 Rust 最佳实践
+- [ ] T116 移除未使用的依赖和导入
+- [ ] T117 优化热路径和关键部分
+
+**跨平台任务**
+- [ ] T118 验证 Android SDK 封装层需求
+- [ ] T119 确保层分离：JNI 绑定层 vs SDK 封装层
+- [ ] T120 验证错误处理的完整性
+- [ ] T121 验证 GlobalRef 生命周期管理
+- [ ] T122 验证内存泄漏预防
+
+**最终验证任务**
+- [ ] T123 运行完整测试套件并确保所有测试通过
+- [ ] T124 验证性能基准满足要求
+- [ ] T125 验证集成测试端到端工作
+- [ ] T126 审查并更新所有成功标准
+- [ ] T127 准备发布说明和变更日志
+- [ ] T128 确保生产部署就绪
+
+**成功标准**: 所有用户故事实现、所有测试通过、代码质量标准满足、文档完整、性能基准达标、生产部署就绪
+
+---
+
+## 任务依赖
+
+**US1 (基础绑定)**: 无依赖（可以独立开始）
+
+**US2 (连接管理)**: 依赖 US1（需要基础绑定）
+
+**US3 (消息功能)**: 依赖 US1、US2（需要基础绑定和连接管理）
+
+**US4 (压力测试)**: 依赖 US1、US2、US3（需要基础绑定、连接管理和消息功能）
+
+---
+
+## 并行执行机会
+
+**US2 + US3**: 连接管理 (US2) 可以在基础绑定 (US1) 完成后与消息功能 (US3) 并行开发
+
+**US1 + US4**: 基础绑定 (US1) 可以与压力测试 (US4) 独立开发和测试
+
+---
+
+## MVP 范围
+
+**MVP 任务**: T001-T050（项目初始化 + 基础绑定 + 连接管理）
+
+**MVP 总数**: 50 个任务
+
+---
+
+## 实现策略
+
+**MVP 优先**: T001-T050（项目初始化 + 基础绑定 + 连接管理）
+- 实现核心 RustJNI 模式
+- 建立构建管道
+- 创建基础测试基础设施
+- 文档化基本模式
+
+**增量交付**:
+- 每个用户故事（US1-4）提供完整的、可测试的功能增量
+- 启用并行开发不依赖的用户故事
+- 维护清晰的层级边界
+
+**质量门控**:
+- 阶段完成必须通过所有测试
+- 代码必须通过 clippy 和 rustfmt
+- 文档必须在实现过程中更新
+- 性能基准必须满足
+
+---
+
+## 生成信息
+
+**生成日期**: 2026-02-14
+**任务总数**: 90
+**每个用户故事的任务数**:
+- US1 (基础绑定): 25 个任务
+- US2 (连接管理): 23 个任务
+- US3 (消息功能): 18 个任务
+- US4 (压力测试): 24 个任务
+
+**建议的 MVP 范围**: T001-T050（50 个任务）
+
+---
+
+## 下一步
+
+- 开始实施阶段 1：项目初始化
+- 按照 T001-T006 的顺序完成设置任务
+- 完成后，进入阶段 2：基础 JNI 绑定
+EOFF'
+T001 [x] 修复编译问题：移除 libc 依赖
